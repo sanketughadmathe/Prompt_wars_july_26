@@ -63,6 +63,12 @@ export async function chatWithAura({ message, context, history }) {
     body: JSON.stringify({ mode: 'chat', message, context, history }),
   })
 
-  if (!res.ok) throw new Error('chat_error')
-  return res.json()
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || 'chat_error')
+  }
+
+  const data = await res.json()
+  if (data.error) throw new Error(data.error)
+  return data
 }

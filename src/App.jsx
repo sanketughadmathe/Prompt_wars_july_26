@@ -7,6 +7,7 @@ import Journal      from './components/Journal'
 import ChatCompanion from './components/ChatCompanion'
 import BreathingPacer from './components/BreathingPacer'
 import Loader from './components/shared/Loader'
+import OfflineBanner from './components/shared/OfflineBanner'
 
 const NAV_ITEMS = [
   { view: 'dashboard', label: 'Dashboard', emoji: '🏠' },
@@ -37,6 +38,8 @@ export default function App() {
   // Authenticated + profile → main app
   return (
     <div className="app-shell">
+
+      <OfflineBanner />
 
       {/* Top Nav */}
       <header className="app-nav glass-card" role="banner">
@@ -89,6 +92,7 @@ export default function App() {
         {view === 'journal'   && <Journal />}
         {view === 'chat'      && <ChatCompanion />}
         {view === 'breathing' && <BreathingPacer />}
+        {view === 'onboarding' && <Onboarding onNavigate={setView} />}
       </main>
 
       <style>{`

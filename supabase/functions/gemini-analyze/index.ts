@@ -99,7 +99,7 @@ No markdown, no code fences.`
 
     // Call Gemini API
     const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -120,7 +120,21 @@ No markdown, no code fences.`
     const geminiData = await geminiRes.json()
     const rawText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text ?? ""
 
-    // Strict JSON parse with fallback
+    if (mode === "chat") {
+      let replyText = ""
+      try {
+        const cleaned = rawText.replace(/^```json?\s*/i, "").replace(/\s*```\s*$/, "").trim()
+        const parsed = JSON.parse(cleaned)
+        replyText = parsed.reply || cleaned
+      } catch {
+        replyText = rawText.trim()
+      }
+      return new Response(JSON.stringify({ reply: replyText }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" }
+      })
+    }
+
+    // Strict JSON parse with fallback for analyze mode
     let parsed
     try {
       // Strip any accidental markdown code fences

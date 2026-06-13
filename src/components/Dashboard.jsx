@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../services/supabase'
 import { useAuth } from '../context/AuthContext'
 import Loader from './shared/Loader'
@@ -26,28 +26,31 @@ function getDaysUntil(dateStr) {
 function StressTrendChart({ journals }) {
   if (journals.length === 0) return null
 
-  const sorted   = [...journals].reverse() // oldest → newest
-  const width    = 380
-  const height   = 120
-  const padding  = 20
-  const W        = width - padding * 2
-  const H        = height - padding * 2
+  const { points, pathD, areaD, width, height, padding } = useMemo(() => {
+    const sorted   = [...journals].reverse() // oldest → newest
+    const width    = 380
+    const height   = 120
+    const padding  = 20
+    const W        = width - padding * 2
+    const H        = height - padding * 2
 
-  const points = sorted.map((j, i) => {
-    const x = padding + (i / Math.max(sorted.length - 1, 1)) * W
-    const y = padding + H - ((j.stress_level - 1) / 9) * H
-    return { x, y, stress: j.stress_level, date: j.created_at }
-  })
+    const points = sorted.map((j, i) => {
+      const x = padding + (i / Math.max(sorted.length - 1, 1)) * W
+      const y = padding + H - ((j.stress_level - 1) / 9) * H
+      return { x, y, stress: j.stress_level, date: j.created_at }
+    })
 
-  const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
+    const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
 
-  // Area fill path
-  const areaD = [
-    `M ${points[0].x} ${height - padding}`,
-    ...points.map(p => `L ${p.x} ${p.y}`),
-    `L ${points[points.length - 1].x} ${height - padding}`,
-    'Z'
-  ].join(' ')
+    const areaD = [
+      `M ${points[0].x} ${height - padding}`,
+      ...points.map(p => `L ${p.x} ${p.y}`),
+      `L ${points[points.length - 1].x} ${height - padding}`,
+      'Z'
+    ].join(' ')
+
+    return { points, pathD, areaD, width, height, padding }
+  }, [journals])
 
   return (
     <svg
@@ -107,11 +110,30 @@ export default function Dashboard({ onNavigate }) {
     fetchJournals()
   }, [user.id])
 
-  const daysLeft    = getDaysUntil(profile.exam_date)
+  let examsList = []
+  let isExamSet = false
+  if (profile?.target_exam && profile?.target_exam !== 'General') {
+    isExamSet = true
+    if (profile.target_exam.startsWith('[') || profile.target_exam.startsWith('{')) {
+      try {
+        examsList = JSON.parse(profile.target_exam)
+      } catch (e) {
+        examsList = [{ exam: profile.target_exam, date: profile.exam_date }]
+      }
+    } else {
+      examsList = [{ exam: profile.target_exam, date: profile.exam_date }]
+    }
+  }
+
+  const daysLeft    = isExamSet ? getDaysUntil(profile.exam_date) : null
   const avgStress   = journals.length
     ? Math.round(journals.reduce((s, j) => s + j.stress_level, 0) / journals.length)
     : null
   const latestEntry = journals[0]
+
+  const badgeLabel = isExamSet
+    ? (examsList.map(e => e.exam).join(', '))
+    : '+ Set Exam'
 
   return (
     <div className="dashboard fade-in-up" aria-label="Wellness dashboard">
@@ -126,20 +148,50 @@ export default function Dashboard({ onNavigate }) {
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
           </p>
         </div>
-        <div className="dash-exam-badge">
-          <span className="exam-badge-label">{profile.target_exam}</span>
-        </div>
+        <button
+          className="dash-exam-badge"
+          onClick={() => onNavigate('onboarding')}
+          aria-label={isExamSet ? `Change target exam: ${badgeLabel}` : 'Set target exam'}
+        >
+          <span className="exam-badge-label">
+            {badgeLabel}
+          </span>
+        </button>
       </div>
 
       {/* Stats row */}
       <div className="stats-row">
         {/* Exam Countdown */}
-        <div className="stat-card glass-card" aria-label={`${daysLeft} days until your exam`}>
+        <div className="stat-card glass-card" aria-label={isExamSet ? `${daysLeft} days until your exam` : 'Exam not set'}>
           <div className="stat-icon" aria-hidden="true">📅</div>
-          <div className="stat-value" style={{ color: daysLeft < 30 ? 'var(--accent-stress)' : 'var(--accent-calm)' }}>
-            {daysLeft}
-          </div>
-          <div className="stat-label">days to exam</div>
+          {isExamSet ? (
+            <>
+              <div className="stat-value" style={{ color: daysLeft < 30 ? 'var(--accent-stress)' : 'var(--accent-calm)' }}>
+                {daysLeft}
+              </div>
+              <div className="stat-label" style={{ marginBottom: examsList.length > 1 ? '12px' : '0' }}>
+                {examsList.length > 1 ? 'days to nearest' : `days to ${examsList[0].exam}`}
+              </div>
+              {examsList.length > 1 && (
+                <div className="dashboard-exams-list" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid var(--border-glass)', paddingTop: '8px', marginTop: '4px' }}>
+                  {examsList.map((ex, idx) => {
+                    const dLeft = getDaysUntil(ex.date)
+                    return (
+                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--font-size-xs)' }}>
+                        <span style={{ color: 'var(--text-secondary)', fontWeight: '500' }}>{ex.exam}</span>
+                        <span style={{ color: dLeft < 30 ? 'var(--accent-stress)' : 'var(--accent-calm)', fontWeight: '700' }}>{dLeft}d</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="stat-value" style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-muted)' }}>—</div>
+              <div className="stat-label">exam not set</div>
+            </>
+          )}
         </div>
 
         {/* Wellness Index */}
@@ -237,6 +289,18 @@ export default function Dashboard({ onNavigate }) {
         .dash-exam-badge {
           display: flex;
           align-items: center;
+          background: transparent;
+          border: none;
+          padding: 0;
+          cursor: pointer;
+          font-family: inherit;
+          transition: transform var(--transition-fast);
+        }
+        .dash-exam-badge:hover {
+          transform: translateY(-2px);
+        }
+        .dash-exam-badge:active {
+          transform: translateY(0);
         }
         .exam-badge-label {
           background: var(--accent-ai-bg);
